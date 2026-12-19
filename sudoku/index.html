@@ -1,0 +1,1487 @@
+New Chat
+Ты — senior frontend-разработчик. Создай Telegram Mini App: игру Судоку.
+
+Технические требования:
+- Один файл index.html (HTML + CSS + vanilla JS), без фреймворков и сборки.
+- В <head> подключи <script src="https://telegram.org/js/telegram-web-app.js"></script> до остальных скриптов.
+- При старте вызови Telegram.WebApp.ready() и Telegram.WebApp.expand().
+- Цвета бери из Telegram.WebApp.themeParams (CSS-переменные --tg-theme-*), чтобы работали светлая и тёмная темы.
+- Если приложение открыто вне Telegram (window.Telegram.WebApp отсутствует), оно всё равно должно работать.
+- Mobile-first, вертикальная ориентация, крупные кнопки, без зума и скролла.
+
+Геймплей:
+- Поле 9x9, генерация валидной головоломки с единственным решением (backtracking).
+- Три уровня сложности: лёгкий, средний, сложный (разное число подсказок).
+- Выбор клетки, цифровая панель 1–9, ластик, режим заметок (карандаш), отмена хода.
+- Подсветка строки, столбца, блока 3x3 и одинаковых цифр.
+- Ошибочные цифры подсвечиваются красным; ограничение в 3 ошибки.
+- Кнопка «Подсказка» (максимум 3 раза).
+- Таймер; при победе показать экран с временем.
+- Сохранение текущей партии и лучшего времени в Telegram.WebApp.CloudStorage (с запасным вариантом через localStorage).
+- Haptic feedback через Telegram.WebApp.HapticFeedback на ввод, ошибку и победу.
+- Кнопка «Новая игра» через Telegram.WebApp.MainButton.
+
+Код: чистый, структурированный, с краткими комментариями. Ответь только полным кодом файла index.html, без пояснений. Show full message
+
+Explored 16 files，Wrote 16 files，Ran 12 commands
+Файл: index.html
+
+1 artefact
+
+HTML
+index
+Web Page
+Send a Message
+
+GLM-5.4
+Max
+Chat controls
+HTML
+index.html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Судоку</title>
+<!-- Telegram Mini App SDK: подключается до остальных скриптов -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  /* ---------- Тема: цвета из Telegram themeParams, запасные — для запуска вне Telegram ---------- */
+  :root {
+    --bg-fallback: #ffffff;
+    --text-fallback: #222222;
+    --hint-fallback: #8e9399;
+    --secondary-fallback: #f1f2f4;
+    --accent-fallback: #3390ec;
+    --btn-fallback: #3390ec;
+    --btn-text-fallback: #ffffff;
+    --accent-rgb: 51, 144, 236;
+    --text-rgb: 34, 34, 34;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-fallback: #17212b;
+      --text-fallback: #f5f5f5;
+      --hint-fallback: #9aa0a6;
+      --secondary-fallback: #232e3c;
+      --accent-fallback: #6ab3f3;
+      --btn-fallback: #3390ec;
+      --btn-text-fallback: #ffffff;
+      --accent-rgb: 106, 179, 243;
+      --text-rgb: 245, 245, 245;
+    }
+  }
+  :root {
+    --bg: var(--tg-theme-bg-color, var(--bg-fallback));
+    --text: var(--tg-theme-text-color, var(--text-fallback));
+    --hint: var(--tg-theme-hint-color, var(--hint-fallback));
+    --secondary: var(--tg-theme-secondary-bg-color, var(--secondary-fallback));
+    --accent: var(--tg-theme-link-color, var(--accent-fallback));
+    --btn: var(--tg-theme-button-color, var(--btn-fallback));
+    --btn-text: var(--tg-theme-button-text-color, var(--btn-text-fallback));
+    --danger: #eb5545;
+    --line: rgba(var(--text-rgb), 0.10);
+    --line-strong: rgba(var(--text-rgb), 0.28);
+  }
+
+  [hidden] { display: none !important; }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html { height: 100%; background: var(--bg); }
+
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+  }
+
+  button { font-family: inherit; }
+
+  /* ---------- Каркас ---------- */
+  .app {
+    height: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* ---------- Верхняя панель ---------- */
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .icon-btn {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 12px;
+    background: var(--secondary);
+    color: var(--text);
+    touch-action: manipulation;
+  }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .chip {
+    padding: 7px 11px;
+    border-radius: 999px;
+    background: var(--secondary);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .stats {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .stat {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .stat svg { width: 15px; height: 15px; }
+  .stat.danger { color: var(--danger); }
+
+  /* ---------- Поле ---------- */
+  .board-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .board {
+    --cell: 36px;
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    grid-template-rows: repeat(9, 1fr);
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 1 / 1;
+    border: 2px solid var(--line-strong);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    flex: 0 0 auto;
+  }
+  .cell {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    outline: none;
+  }
+  .cell:nth-child(9n) { border-right: 0; }
+  .cell.br { border-right: 2px solid var(--line-strong); }
+  .cell.bb { border-bottom: 2px solid var(--line-strong); }
+  .cell.rl { border-bottom: 0; }
+
+  .cell.peer { background: rgba(var(--text-rgb), 0.055); }
+  .cell.same { background: rgba(var(--accent-rgb), 0.14); }
+  .cell.selected { background: rgba(var(--accent-rgb), 0.30); }
+  .cell.wrong { background: rgba(235, 85, 69, 0.10); }
+  .cell.wrong.selected { background: rgba(235, 85, 69, 0.26); }
+
+  .cell .val {
+    font-size: calc(var(--cell) * 0.52);
+    font-weight: 600;
+    line-height: 1;
+  }
+  .cell.given .val { color: var(--text); font-weight: 700; }
+  .cell:not(.given) .val { color: var(--accent); }
+  .cell.wrong .val { color: var(--danger); }
+
+  .cell .notes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    width: 100%;
+    height: 100%;
+    padding: 6%;
+  }
+  .cell .notes i {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-style: normal;
+    font-size: calc(var(--cell) * 0.25);
+    line-height: 1;
+    color: var(--hint);
+  }
+
+  /* ---------- Цифровая панель и инструменты ---------- */
+  .controls {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .numpad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .num {
+    position: relative;
+    height: 52px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--secondary);
+    color: var(--text);
+    font-size: 24px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+  .num .cnt {
+    position: absolute;
+    top: 5px;
+    right: 8px;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--hint);
+  }
+  .num.active { background: rgba(var(--accent-rgb), 0.22); color: var(--accent); }
+  .num.done { opacity: 0.35; }
+  .num:disabled { opacity: 0.35; }
+
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .tool {
+    position: relative;
+    min-height: 58px;
+    padding: 7px 2px 6px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--secondary);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11px;
+    touch-action: manipulation;
+  }
+  .tool svg { width: 20px; height: 20px; }
+  .tool.active { background: rgba(var(--accent-rgb), 0.18); color: var(--accent); }
+  .tool:disabled { opacity: 0.35; }
+  .tool .badge {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--btn-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  /* ---------- Модальные окна ---------- */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.55);
+    animation: fade 0.15s ease;
+  }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .modal {
+    width: 100%;
+    max-width: 340px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    padding: 22px 20px 18px;
+    border-radius: 20px;
+    background: var(--bg);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+    text-align: center;
+  }
+  .modal h2 { margin: 0 0 4px; font-size: 22px; }
+  .modal-sub { margin: 0 0 16px; color: var(--hint); font-size: 14px; }
+
+  .diff-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--secondary);
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+  .diff-btn small { color: var(--hint); font-size: 12px; font-weight: 400; }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 14px 16px;
+    margin-top: 10px;
+    border: 0;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+  .btn.primary { background: var(--btn); color: var(--btn-text); }
+  .btn.ghost { background: var(--secondary); color: var(--text); }
+
+  .win-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 10px;
+    border-radius: 50%;
+    background: rgba(var(--accent-rgb), 0.15);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .win-icon svg { width: 32px; height: 32px; }
+  .win-time {
+    margin: 4px 0 6px;
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .win-best { margin: 0 0 4px; color: var(--hint); font-size: 14px; }
+  .record {
+    display: inline-block;
+    margin: 6px 0 2px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(var(--accent-rgb), 0.16);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* ---------- Высокие экраны: кнопки ещё крупнее ---------- */
+  @media (min-height: 760px) {
+    .num { height: 60px; font-size: 26px; }
+    .tool { min-height: 66px; }
+  }
+
+  /* ---------- Компактные экраны ---------- */
+  @media (max-height: 660px) {
+    .app { gap: 6px; padding-top: 6px; }
+    .num { height: 44px; font-size: 20px; }
+    .tool { min-height: 50px; }
+    .icon-btn { flex-basis: 34px; width: 34px; height: 34px; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <!-- Верхняя панель: новая игра, сложность, таймер, ошибки -->
+    <header class="topbar">
+      <button class="icon-btn" id="btnNew" type="button" aria-label="Новая игра">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <div class="chip" id="diffLabel">Лёгкий</div>
+      <div class="stats">
+        <div class="stat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span id="timeValue">00:00</span>
+        </div>
+        <div class="stat" id="statMistakes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
+          <span id="mistakesValue">0/3</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Игровое поле 9x9 -->
+    <main class="board-wrap" id="boardWrap">
+      <div class="board" id="board" role="grid" aria-label="Поле судоку"></div>
+    </main>
+
+    <!-- Цифровая панель и инструменты -->
+    <section class="controls">
+      <div class="numpad" id="numpad" aria-label="Цифры"></div>
+      <div class="tools">
+        <button class="tool" id="btnErase" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3.5l5 5L9 20H4v-5L15.5 3.5z"/><path d="M12 7l5 5"/></svg>
+          <span>Ластик</span>
+        </button>
+        <button class="tool" id="btnNotes" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          <span>Заметки</span>
+        </button>
+        <button class="tool" id="btnUndo" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 00-4-4H4"/></svg>
+          <span>Отмена</span>
+        </button>
+        <button class="tool" id="btnHint" type="button">
+          <span class="badge" id="hintBadge">3</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 00-3.4 10.9c.7.5 1.2 1.3 1.3 2.1h4.2c.1-.8.6-1.6 1.3-2.1A6 6 0 0012 3z"/></svg>
+          <span>Подсказка</span>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Модальные окна -->
+  <div class="overlay" id="overlay" hidden>
+    <div class="modal" id="modal-difficulty" hidden>
+      <h2>Новая игра</h2>
+      <p class="modal-sub" id="diffSub">Выберите сложность</p>
+      <button class="diff-btn" type="button" data-diff="easy"><span>Лёгкий</span><small>40 цифр</small></button>
+      <button class="diff-btn" type="button" data-diff="medium"><span>Средний</span><small>32 цифры</small></button>
+      <button class="diff-btn" type="button" data-diff="hard"><span>Сложный</span><small>26 цифр</small></button>
+      <button class="btn ghost" id="btnCancelDiff" type="button">Продолжить игру</button>
+    </div>
+
+    <div class="modal" id="modal-win" hidden>
+      <div class="win-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M7 6H4v2a3 3 0 003 3"/><path d="M17 6h3v2a3 3 0 01-3 3"/></svg>
+      </div>
+      <h2>Победа!</h2>
+      <div class="win-time" id="winTime">00:00</div>
+      <p class="win-best" id="winBest"></p>
+      <div class="record" id="winRecord" hidden>Новый рекорд</div>
+      <button class="btn primary" id="btnWinNew" type="button">Новая игра</button>
+      <button class="btn ghost" id="btnWinClose" type="button">Закрыть</button>
+    </div>
+
+    <div class="modal" id="modal-lose" hidden>
+      <h2>Игра окончена</h2>
+      <p class="modal-sub">Допущено 3 ошибки</p>
+      <button class="btn primary" id="btnLoseNew" type="button">Новая игра</button>
+      <button class="btn ghost" id="btnLoseClose" type="button">Закрыть</button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ==================== 1. Telegram WebApp ==================== */
+    const TG = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+    function initTelegram() {
+      if (!TG) return;
+      try {
+        TG.ready();
+        TG.expand();
+        if (typeof TG.disableVerticalSwipes === 'function') TG.disableVerticalSwipes();
+        if (TG.themeParams && TG.themeParams.bg_color) {
+          if (typeof TG.setHeaderColor === 'function') TG.setHeaderColor(TG.themeParams.bg_color);
+          if (typeof TG.setBackgroundColor === 'function') TG.setBackgroundColor(TG.themeParams.bg_color);
+        }
+        if (typeof TG.onEvent === 'function') TG.onEvent('themeChanged', applyThemeColors);
+      } catch (e) {
+        /* вне Telegram приложение работает без нативных API */
+      }
+    }
+
+    /* ==================== 2. Константы ==================== */
+    const DIFFS = {
+      easy: { label: 'Лёгкий', clues: 40 },
+      medium: { label: 'Средний', clues: 32 },
+      hard: { label: 'Сложный', clues: 26 }
+    };
+    const MAX_MISTAKES = 3;
+    const MAX_HINTS = 3;
+    const STATE_KEY = 'sudoku_state_v1';
+    const BEST_KEY = 'sudoku_best_v1';
+
+    /* ==================== 3. Состояние ==================== */
+    let solution = null;   // правильное решение 9x9
+    let given = null;      // исходные клетки (их менять нельзя)
+    let board = null;      // текущие значения
+    let notes = null;      // заметки: notes[r][c][n-1] = true
+    let selected = null;   // выбранная клетка { r, c }
+    let difficulty = 'easy';
+    let mistakes = 0;
+    let hintsLeft = MAX_HINTS;
+    let elapsed = 0;       // секунды
+    let timerId = null;
+    let notesMode = false;
+    let undoStack = [];    // список ходов для отмены
+    let status = 'playing'; // playing | won | lost
+    let best = { easy: null, medium: null, hard: null };
+
+    /* ---------- DOM ---------- */
+    const boardEl = document.getElementById('board');
+    const boardWrap = document.getElementById('boardWrap');
+    const numpadEl = document.getElementById('numpad');
+    const diffLabel = document.getElementById('diffLabel');
+    const timeValue = document.getElementById('timeValue');
+    const mistakesValue = document.getElementById('mistakesValue');
+    const statMistakes = document.getElementById('statMistakes');
+    const btnErase = document.getElementById('btnErase');
+    const btnNotes = document.getElementById('btnNotes');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnHint = document.getElementById('btnHint');
+    const hintBadge = document.getElementById('hintBadge');
+    const btnNew = document.getElementById('btnNew');
+    const overlay = document.getElementById('overlay');
+
+    const $ = (id) => document.getElementById(id);
+
+    /* ==================== 4. Генерация судоку ==================== */
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+      }
+      return arr;
+    }
+
+    // Проверка, можно ли поставить n в клетку (r, c)
+    function isValid(grid, r, c, n) {
+      for (let i = 0; i < 9; i++) {
+        if (grid[r][i] === n || grid[i][c] === n) return false;
+      }
+      const br = r - (r % 3);
+      const bc = c - (c % 3);
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (grid[br + i][bc + j] === n) return false;
+        }
+      }
+      return true;
+    }
+
+    // Допустимые цифры для клетки
+    function candidates(grid, r, c) {
+      const used = new Array(10).fill(false);
+      for (let i = 0; i < 9; i++) {
+        used[grid[r][i]] = true;
+        used[grid[i][c]] = true;
+      }
+      const br = r - (r % 3);
+      const bc = c - (c % 3);
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) used[grid[br + i][bc + j]] = true;
+      }
+      const res = [];
+      for (let n = 1; n <= 9; n++) if (!used[n]) res.push(n);
+      return res;
+    }
+
+    // Заполнение поля полностью (backtracking)
+    function fillGrid(grid) {
+      for (let i = 0; i < 81; i++) {
+        const r = (i / 9) | 0;
+        const c = i % 9;
+        if (grid[r][c] !== 0) continue;
+        const nums = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        for (let k = 0; k < 9; k++) {
+          const n = nums[k];
+          if (!isValid(grid, r, c, n)) continue;
+          grid[r][c] = n;
+          if (fillGrid(grid)) return true;
+          grid[r][c] = 0;
+        }
+        return false;
+      }
+      return true;
+    }
+
+    // Подсчёт решений до limit (для проверки единственности)
+    function countSolutions(grid, limit) {
+      let count = 0;
+      function solve() {
+        if (count >= limit) return;
+        let bestCell = null;
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (grid[r][c] !== 0) continue;
+            const cands = candidates(grid, r, c);
+            if (cands.length === 0) return;
+            if (!bestCell || cands.length < bestCell.cands.length) {
+              bestCell = { r: r, c: c, cands: cands };
+            }
+          }
+        }
+        if (!bestCell) { count++; return; }
+        for (let k = 0; k < bestCell.cands.length; k++) {
+          grid[bestCell.r][bestCell.c] = bestCell.cands[k];
+          solve();
+          grid[bestCell.r][bestCell.c] = 0;
+          if (count >= limit) return;
+        }
+      }
+      solve();
+      return count;
+    }
+
+    // Генерация головоломки с единственным решением
+    function makePuzzle(clues) {
+      const sol = [];
+      for (let r = 0; r < 9; r++) {
+        sol.push(new Array(9).fill(0));
+      }
+      fillGrid(sol);
+
+      const puzzle = sol.map(function (row) { return row.slice(); });
+      const order = [];
+      for (let i = 0; i < 81; i++) order.push(i);
+      shuffle(order);
+
+      let left = 81;
+      for (let k = 0; k < order.length; k++) {
+        if (left <= clues) break;
+        const idx = order[k];
+        const r = (idx / 9) | 0;
+        const c = idx % 9;
+        const backup = puzzle[r][c];
+        puzzle[r][c] = 0;
+        const copy = puzzle.map(function (row) { return row.slice(); });
+        if (countSolutions(copy, 2) !== 1) {
+          puzzle[r][c] = backup; // решение перестало быть единственным — возвращаем цифру
+        } else {
+          left--;
+        }
+      }
+      return { puzzle: puzzle, solution: sol, clues: left };
+    }
+
+    /* ==================== 5. Хранилище ==================== */
+    function lsGet(key) {
+      try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function lsSet(key, value) {
+      try { localStorage.setItem(key, value); } catch (e) { /* хранилище недоступно */ }
+    }
+    function lsRemove(key) {
+      try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+    }
+
+    // CloudStorage доступен только внутри Telegram; вне его используем localStorage
+    function hasCloudStorage() {
+      return !!(TG && TG.CloudStorage && typeof TG.initData === 'string' && TG.initData.length > 0);
+    }
+
+    // CloudStorage с таймаутом, чтобы приложение не ждало ответа вечно
+    function csGet(key) {
+      return new Promise(function (resolve) {
+        if (!hasCloudStorage()) { resolve(null); return; }
+        let done = false;
+        const finish = function (val) {
+          if (!done) { done = true; resolve(val); }
+        };
+        setTimeout(function () { finish(null); }, 1200);
+        try {
+          TG.CloudStorage.getItem(key, function () {
+            const args = Array.prototype.slice.call(arguments);
+            const err = args[0];
+            const val = args.length > 1 ? args[args.length - 1] : null;
+            finish(!err && val != null ? val : null);
+          });
+        } catch (e) {
+          finish(null);
+        }
+      });
+    }
+    function csSet(key, value) {
+      if (!hasCloudStorage()) return;
+      try { TG.CloudStorage.setItem(key, value, function () {}); } catch (e) { /* ignore */ }
+    }
+    function csRemove(key) {
+      if (!hasCloudStorage()) return;
+      try { TG.CloudStorage.removeItem(key, function () {}); } catch (e) { /* ignore */ }
+    }
+
+    // Текущая партия: всегда пишем и в localStorage, и в CloudStorage
+    function saveGame() {
+      if (status !== 'playing' || !board) return;
+      const state = {
+        v: 1,
+        difficulty: difficulty,
+        board: board,
+        given: given,
+        solution: solution,
+        notes: notes.map(function (row) {
+          return row.map(function (cell) {
+            const digits = [];
+            for (let i = 0; i < 9; i++) if (cell[i]) digits.push(i + 1);
+            return digits;
+          });
+        }),
+        mistakes: mistakes,
+        hintsLeft: hintsLeft,
+        elapsed: elapsed,
+        savedAt: Date.now()
+      };
+      const raw = JSON.stringify(state);
+      lsSet(STATE_KEY, raw);
+      csSet(STATE_KEY, raw);
+    }
+
+    function clearSavedState() {
+      lsRemove(STATE_KEY);
+      csRemove(STATE_KEY);
+    }
+
+    function normalizeGrid(src, def) {
+      const out = [];
+      for (let r = 0; r < 9; r++) {
+        const row = new Array(9).fill(def);
+        if (src && Array.isArray(src[r])) {
+          for (let c = 0; c < 9; c++) {
+            const v = src[r][c];
+            if (typeof v === 'number' && isFinite(v)) row[c] = v;
+          }
+        }
+        out.push(row);
+      }
+      return out;
+    }
+
+    function loadGame() {
+      const localRaw = lsGet(STATE_KEY);
+      return csGet(STATE_KEY).then(function (cloudRaw) {
+        // Берём более свежее сохранение: из облака или локальное
+        let raw = null;
+        if (localRaw && cloudRaw) {
+          let newer = cloudRaw;
+          try {
+            const localState = JSON.parse(localRaw);
+            const cloudState = JSON.parse(cloudRaw);
+            if ((localState.savedAt || 0) > (cloudState.savedAt || 0)) newer = localRaw;
+          } catch (e) { /* оставляем облачное */ }
+          raw = newer;
+        } else {
+          raw = cloudRaw || localRaw;
+        }
+        if (!raw) return false;
+        let s;
+        try { s = JSON.parse(raw); } catch (e) { return false; }
+        if (!s || !Array.isArray(s.board) || !Array.isArray(s.solution)) return false;
+
+        difficulty = isDiff(s.difficulty) ? s.difficulty : 'easy';
+        board = normalizeGrid(s.board, 0);
+        solution = normalizeGrid(s.solution, 0);
+        given = normalizeGrid(s.given, 0).map(function (row) {
+          return row.map(Boolean);
+        });
+        notes = [];
+        for (let r = 0; r < 9; r++) {
+          const row = [];
+          for (let c = 0; c < 9; c++) {
+            const arr = new Array(9).fill(false);
+            const src = s.notes && s.notes[r] && s.notes[r][c];
+            if (Array.isArray(src)) {
+              for (let k = 0; k < src.length; k++) {
+                const d = src[k];
+                if (d >= 1 && d <= 9) arr[d - 1] = true;
+              }
+            }
+            row.push(arr);
+          }
+          notes.push(row);
+        }
+        mistakes = Math.max(0, Math.min(MAX_MISTAKES, s.mistakes | 0));
+        if (mistakes >= MAX_MISTAKES) return false;
+        hintsLeft = Math.max(0, Math.min(MAX_HINTS, s.hintsLeft == null ? MAX_HINTS : s.hintsLeft | 0));
+        elapsed = Math.max(0, s.elapsed | 0);
+        selected = null;
+        undoStack = [];
+        notesMode = false;
+        status = 'playing';
+        return !isSolved();
+      });
+    }
+
+    function loadBest() {
+      let local = {};
+      let cloud = {};
+      try { local = JSON.parse(lsGet(BEST_KEY) || '{}') || {}; } catch (e) { local = {}; }
+      return csGet(BEST_KEY).then(function (cloudRaw) {
+        try { cloud = cloudRaw ? JSON.parse(cloudRaw) || {} : {}; } catch (e) { cloud = {}; }
+        best = { easy: null, medium: null, hard: null };
+        ['easy', 'medium', 'hard'].forEach(function (key) {
+          const values = [local[key], cloud[key]].filter(function (v) {
+            return typeof v === 'number' && isFinite(v) && v > 0;
+          });
+          if (values.length) best[key] = Math.min.apply(null, values);
+        });
+      });
+    }
+
+    function saveBest() {
+      const raw = JSON.stringify(best);
+      lsSet(BEST_KEY, raw);
+      csSet(BEST_KEY, raw);
+    }
+
+    function isDiff(d) {
+      return Object.prototype.hasOwnProperty.call(DIFFS, d);
+    }
+
+    /* ==================== 6. Игровая логика ==================== */
+    function newGame(diff) {
+      const key = isDiff(diff) ? diff : 'easy';
+      const made = makePuzzle(DIFFS[key].clues);
+
+      difficulty = key;
+      solution = made.solution;
+      given = made.puzzle.map(function (row) {
+        return row.map(function (v) { return v !== 0; });
+      });
+      board = made.puzzle.map(function (row) { return row.slice(); });
+      notes = [];
+      for (let r = 0; r < 9; r++) {
+        const row = [];
+        for (let c = 0; c < 9; c++) row.push(new Array(9).fill(false));
+        notes.push(row);
+      }
+      selected = null;
+      mistakes = 0;
+      hintsLeft = MAX_HINTS;
+      elapsed = 0;
+      undoStack = [];
+      notesMode = false;
+      status = 'playing';
+      hideOverlay();
+      startTimer();
+      saveGame();
+      renderAll();
+    }
+
+    function startTimer() {
+      stopTimer();
+      timerId = setInterval(function () {
+        if (status !== 'playing') return;
+        elapsed++;
+        updateTime();
+        if (elapsed % 15 === 0) saveGame();
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function updateTime() {
+      timeValue.textContent = formatTime(elapsed);
+    }
+
+    function isSolved() {
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (board[r][c] !== solution[r][c]) return false;
+        }
+      }
+      return true;
+    }
+
+    // Клетки той же строки, столбца и блока 3x3
+    function peers(r, c) {
+      const set = {};
+      for (let i = 0; i < 9; i++) {
+        set[r * 9 + i] = true;
+        set[i * 9 + c] = true;
+      }
+      const br = r - (r % 3);
+      const bc = c - (c % 3);
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) set[(br + i) * 9 + (bc + j)] = true;
+      }
+      delete set[r * 9 + c];
+      const res = [];
+      for (const key in set) {
+        if (Object.prototype.hasOwnProperty.call(set, key)) {
+          const idx = +key;
+          res.push([(idx / 9) | 0, idx % 9]);
+        }
+      }
+      return res;
+    }
+
+    function pushUndo(changes) {
+      undoStack.push(changes);
+      if (undoStack.length > 300) undoStack.shift();
+    }
+
+    function selectCell(r, c) {
+      selected = { r: r, c: c };
+      renderBoard();
+      renderNumpad();
+    }
+
+    function inputDigit(n) {
+      if (status !== 'playing' || !selected) return;
+      const r = selected.r;
+      const c = selected.c;
+      if (given[r][c]) return;
+
+      // Режим заметок: цифра добавляется в карандаш
+      if (notesMode) {
+        if (board[r][c] !== 0) return;
+        const noteChanges = [{ r: r, c: c, val: board[r][c], notes: notes[r][c].slice() }];
+        notes[r][c][n - 1] = !notes[r][c][n - 1];
+        pushUndo(noteChanges);
+        haptic('input');
+        saveGame();
+        renderAll();
+        return;
+      }
+
+      const prevVal = board[r][c];
+      const prevNotes = notes[r][c].slice();
+      const changes = [{ r: r, c: c, val: prevVal, notes: prevNotes }];
+
+      // Повторный ввод той же цифры стирает её
+      if (prevVal === n) {
+        board[r][c] = 0;
+        pushUndo(changes);
+        haptic('input');
+        saveGame();
+        renderAll();
+        return;
+      }
+
+      board[r][c] = n;
+      notes[r][c] = new Array(9).fill(false);
+
+      // Неверная цифра: ошибка
+      if (n !== solution[r][c]) {
+        mistakes++;
+        pushUndo(changes);
+        haptic('error');
+        saveGame();
+        if (mistakes >= MAX_MISTAKES) {
+          lose();
+          return;
+        }
+        renderAll();
+        return;
+      }
+
+      // Верный ход: убираем эту цифру из заметок соседних клеток
+      const peerList = peers(r, c);
+      for (let k = 0; k < peerList.length; k++) {
+        const pr = peerList[k][0];
+        const pc = peerList[k][1];
+        if (notes[pr][pc][n - 1]) {
+          changes.push({ r: pr, c: pc, val: board[pr][pc], notes: notes[pr][pc].slice() });
+          notes[pr][pc][n - 1] = false;
+        }
+      }
+      pushUndo(changes);
+      haptic('input');
+      saveGame();
+      if (isSolved()) {
+        win();
+        return;
+      }
+      renderAll();
+    }
+
+    function erase() {
+      if (status !== 'playing' || !selected) return;
+      const r = selected.r;
+      const c = selected.c;
+      if (given[r][c]) return;
+      const hasNotes = notes[r][c].some(Boolean);
+      if (board[r][c] === 0 && !hasNotes) return;
+      const changes = [{ r: r, c: c, val: board[r][c], notes: notes[r][c].slice() }];
+      board[r][c] = 0;
+      notes[r][c] = new Array(9).fill(false);
+      pushUndo(changes);
+      saveGame();
+      renderAll();
+    }
+
+    function undo() {
+      if (status !== 'playing' || undoStack.length === 0) return;
+      const changes = undoStack.pop();
+      for (let k = 0; k < changes.length; k++) {
+        const ch = changes[k];
+        board[ch.r][ch.c] = ch.val;
+        notes[ch.r][ch.c] = ch.notes.slice();
+      }
+      const first = changes[0];
+      selected = { r: first.r, c: first.c };
+      saveGame();
+      renderAll();
+    }
+
+    function toggleNotes() {
+      if (status !== 'playing') return;
+      notesMode = !notesMode;
+      renderTools();
+    }
+
+    function hint() {
+      if (status !== 'playing' || hintsLeft <= 0) return;
+
+      // Сначала пробуем выбранную клетку, затем случайную пустую/ошибочную
+      let target = null;
+      if (selected && !given[selected.r][selected.c] &&
+          board[selected.r][selected.c] !== solution[selected.r][selected.c]) {
+        target = { r: selected.r, c: selected.c };
+      } else {
+        const empties = [];
+        const wrongs = [];
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (given[r][c]) continue;
+            if (board[r][c] === 0) empties.push({ r: r, c: c });
+            else if (board[r][c] !== solution[r][c]) wrongs.push({ r: r, c: c });
+          }
+        }
+        const pool = empties.length ? empties : wrongs;
+        if (pool.length) target = pool[Math.floor(Math.random() * pool.length)];
+      }
+      if (!target) return;
+
+      const r = target.r;
+      const c = target.c;
+      const n = solution[r][c];
+      const changes = [{ r: r, c: c, val: board[r][c], notes: notes[r][c].slice() }];
+      board[r][c] = n;
+      notes[r][c] = new Array(9).fill(false);
+      const peerList = peers(r, c);
+      for (let k = 0; k < peerList.length; k++) {
+        const pr = peerList[k][0];
+        const pc = peerList[k][1];
+        if (notes[pr][pc][n - 1]) {
+          changes.push({ r: pr, c: pc, val: board[pr][pc], notes: notes[pr][pc].slice() });
+          notes[pr][pc][n - 1] = false;
+        }
+      }
+      hintsLeft--;
+      pushUndo(changes);
+      selected = { r: r, c: c };
+      haptic('input');
+      saveGame();
+      if (isSolved()) {
+        win();
+        return;
+      }
+      renderAll();
+    }
+
+    function win() {
+      status = 'won';
+      stopTimer();
+      selected = null;
+      haptic('win');
+      const prevBest = best[difficulty];
+      const isRecord = prevBest == null || elapsed < prevBest;
+      if (isRecord) {
+        best[difficulty] = elapsed;
+        saveBest();
+      }
+      clearSavedState();
+      renderAll();
+      $('winTime').textContent = formatTime(elapsed);
+      $('winBest').textContent = 'Лучшее время: ' + formatTime(best[difficulty]);
+      $('winRecord').hidden = !isRecord;
+      showOverlay('win');
+    }
+
+    function lose() {
+      status = 'lost';
+      stopTimer();
+      selected = null;
+      clearSavedState();
+      renderAll();
+      showOverlay('lose');
+    }
+
+    // Вибрация: ввод, ошибка, победа
+    function haptic(kind) {
+      if (!TG || !TG.HapticFeedback) return;
+      try {
+        if (kind === 'error') TG.HapticFeedback.notificationOccurred('error');
+        else if (kind === 'win') TG.HapticFeedback.notificationOccurred('success');
+        else TG.HapticFeedback.impactOccurred('light');
+      } catch (e) { /* ignore */ }
+    }
+
+    /* ==================== 7. Отрисовка ==================== */
+    function buildNumpad() {
+      const frag = document.createDocumentFragment();
+      for (let n = 1; n <= 9; n++) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'num';
+        b.dataset.n = n;
+        b.innerHTML = '<span class="num-val">' + n + '</span><span class="cnt"></span>';
+        frag.appendChild(b);
+      }
+      numpadEl.appendChild(frag);
+    }
+
+    function renderBoard() {
+      const selVal = selected ? board[selected.r][selected.c] : 0;
+      const frag = document.createDocumentFragment();
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const v = board[r][c];
+          const isGiven = given[r][c];
+          const isSel = !!selected && selected.r === r && selected.c === c;
+          const isWrong = !isGiven && v !== 0 && v !== solution[r][c];
+          const isPeer = !!selected && !isSel &&
+            (selected.r === r || selected.c === c ||
+              (Math.floor(selected.r / 3) === Math.floor(r / 3) &&
+               Math.floor(selected.c / 3) === Math.floor(c / 3)));
+          const isSame = selVal !== 0 && v === selVal && !isSel;
+
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'cell';
+          if (isGiven) cell.classList.add('given');
+          if (isSel) cell.classList.add('selected');
+          if (isPeer) cell.classList.add('peer');
+          if (isSame) cell.classList.add('same');
+          if (isWrong) cell.classList.add('wrong');
+          if (c === 2 || c === 5) cell.classList.add('br');
+          if (r === 2 || r === 5) cell.classList.add('bb');
+          if (r === 8) cell.classList.add('rl');
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+
+          if (v !== 0) {
+            const val = document.createElement('span');
+            val.className = 'val';
+            val.textContent = v;
+            cell.appendChild(val);
+          } else {
+            const cellNotes = notes[r][c];
+            let hasNotes = false;
+            for (let i = 0; i < 9; i++) {
+              if (cellNotes[i]) { hasNotes = true; break; }
+            }
+            if (hasNotes) {
+              const wrap = document.createElement('span');
+              wrap.className = 'notes';
+              for (let i = 0; i < 9; i++) {
+                const item = document.createElement('i');
+                item.textContent = cellNotes[i] ? String(i + 1) : '';
+                wrap.appendChild(item);
+              }
+              cell.appendChild(wrap);
+            }
+          }
+          frag.appendChild(cell);
+        }
+      }
+      boardEl.innerHTML = '';
+      boardEl.appendChild(frag);
+    }
+
+    function renderNumpad() {
+      const correct = new Array(10).fill(0);
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const v = board[r][c];
+          if (v !== 0 && v === solution[r][c]) correct[v]++;
+        }
+      }
+      const selVal = selected ? board[selected.r][selected.c] : 0;
+      for (let n = 1; n <= 9; n++) {
+        const btn = numpadEl.children[n - 1];
+        const left = 9 - correct[n];
+        btn.querySelector('.cnt').textContent = left;
+        btn.classList.toggle('done', left <= 0);
+        btn.classList.toggle('active', selVal === n);
+        btn.disabled = status !== 'playing';
+      }
+    }
+
+    function renderTools() {
+      btnNotes.classList.toggle('active', notesMode);
+      btnUndo.disabled = status !== 'playing' || undoStack.length === 0;
+      btnHint.disabled = status !== 'playing' || hintsLeft <= 0;
+      hintBadge.textContent = hintsLeft;
+      hintBadge.hidden = hintsLeft <= 0;
+      btnErase.disabled = status !== 'playing';
+      btnNotes.disabled = status !== 'playing';
+    }
+
+    function renderHeader() {
+      diffLabel.textContent = DIFFS[difficulty].label;
+      mistakesValue.textContent = mistakes + '/' + MAX_MISTAKES;
+      statMistakes.classList.toggle('danger', mistakes > 0);
+      updateTime();
+    }
+
+    function renderAll() {
+      renderBoard();
+      renderNumpad();
+      renderTools();
+      renderHeader();
+    }
+
+    // Подгонка квадрата поля под свободное место
+    function fitBoard() {
+      const rect = boardWrap.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const size = Math.floor(Math.min(rect.width, rect.height));
+      boardEl.style.width = size + 'px';
+      boardEl.style.height = size + 'px';
+      boardEl.style.setProperty('--cell', (size / 9).toFixed(2) + 'px');
+    }
+
+    /* ==================== 8. Тема и модальные окна ==================== */
+    function applyThemeColors() {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none;';
+      document.body.appendChild(probe);
+      const read = function (cssColor) {
+        probe.style.color = cssColor;
+        const m = getComputedStyle(probe).color.match(/[\d.]+/g);
+        return m && m.length >= 3 ? m.slice(0, 3).join(', ') : null;
+      };
+      const accent = read('var(--accent)');
+      const text = read('var(--text)');
+      if (accent) document.documentElement.style.setProperty('--accent-rgb', accent);
+      if (text) document.documentElement.style.setProperty('--text-rgb', text);
+      probe.remove();
+    }
+
+    function showOverlay(name) {
+      overlay.hidden = false;
+      const modals = overlay.querySelectorAll('.modal');
+      for (let i = 0; i < modals.length; i++) {
+        modals[i].hidden = modals[i].id !== 'modal-' + name;
+      }
+    }
+
+    function hideOverlay() {
+      overlay.hidden = true;
+    }
+
+    function openDifficulty() {
+      showOverlay('difficulty');
+    }
+
+    function chooseDifficulty(diff) {
+      if (!isDiff(diff)) return;
+      const sub = $('diffSub');
+      sub.textContent = 'Создание головоломки…';
+      // Даём интерфейсу перерисоваться до тяжёлой генерации
+      setTimeout(function () {
+        newGame(diff);
+        sub.textContent = 'Выберите сложность';
+      }, 30);
+    }
+
+    function setupMainButton() {
+      if (!TG || !TG.MainButton) return;
+      try {
+        TG.MainButton.setText('Новая игра');
+        TG.MainButton.onClick(openDifficulty);
+        TG.MainButton.show();
+      } catch (e) { /* ignore */ }
+    }
+
+    /* ==================== 9. События ==================== */
+    function onBoardClick(e) {
+      const cell = e.target.closest('.cell');
+      if (!cell) return;
+      selectCell(+cell.dataset.r, +cell.dataset.c);
+    }
+
+    function onNumpadClick(e) {
+      const btn = e.target.closest('.num');
+      if (!btn || btn.disabled) return;
+      inputDigit(+btn.dataset.n);
+    }
+
+    function onKey(e) {
+      if (!overlay.hidden) {
+        if (e.key === 'Escape') hideOverlay();
+        return;
+      }
+      if (e.key >= '1' && e.key <= '9') {
+        inputDigit(+e.key);
+        return;
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        erase();
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'n') { toggleNotes(); return; }
+      if (k === 'u') { undo(); return; }
+      if (k === 'h') { hint(); return; }
+      if (e.key.indexOf('Arrow') === 0) {
+        e.preventDefault();
+        if (!selected) { selectCell(0, 0); return; }
+        let r = selected.r;
+        let c = selected.c;
+        if (e.key === 'ArrowUp') r = (r + 8) % 9;
+        else if (e.key === 'ArrowDown') r = (r + 1) % 9;
+        else if (e.key === 'ArrowLeft') c = (c + 8) % 9;
+        else if (e.key === 'ArrowRight') c = (c + 1) % 9;
+        selectCell(r, c);
+      }
+    }
+
+    function bindEvents() {
+      boardEl.addEventListener('click', onBoardClick);
+      numpadEl.addEventListener('click', onNumpadClick);
+
+      btnErase.addEventListener('click', erase);
+      btnNotes.addEventListener('click', toggleNotes);
+      btnUndo.addEventListener('click', undo);
+      btnHint.addEventListener('click', hint);
+      btnNew.addEventListener('click', openDifficulty);
+
+      const diffBtns = document.querySelectorAll('.diff-btn');
+      for (let i = 0; i < diffBtns.length; i++) {
+        diffBtns[i].addEventListener('click', function () {
+          chooseDifficulty(this.dataset.diff);
+        });
+      }
+      $('btnCancelDiff').addEventListener('click', hideOverlay);
+      $('btnWinNew').addEventListener('click', openDifficulty);
+      $('btnWinClose').addEventListener('click', hideOverlay);
+      $('btnLoseNew').addEventListener('click', openDifficulty);
+      $('btnLoseClose').addEventListener('click', hideOverlay);
+
+      overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) hideOverlay();
+      });
+
+      document.addEventListener('keydown', onKey);
+      window.addEventListener('resize', fitBoard);
+      window.addEventListener('orientationchange', fitBoard);
+      window.addEventListener('pagehide', saveGame);
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) saveGame();
+      });
+    }
+
+    /* ==================== 10. Запуск ==================== */
+    async function init() {
+      initTelegram();
+      applyThemeColors();
+      buildNumpad();
+      bindEvents();
+      setupMainButton();
+
+      await loadBest();
+      const restored = await loadGame();
+      if (restored) {
+        startTimer();
+        renderAll();
+      } else {
+        newGame('easy');
+      }
+      requestAnimationFrame(fitBoard);
+      window.addEventListener('load', fitBoard);
+    }
+
+    init();
+  })();
+  </script>
+</body>
+</html>
+Чат
+
+Новая беседа
+Объясните искусственный интеллект, чтобы я мог объяснить его своему шестилетнему ребенку.
+
+
+
+GPT-4o Mini
+Хорошо! Представь себе, что у нас есть умная игрушка или компьютер, который может думать и учиться, как человек. Это и есть искусственный интеллект. 
+Ты можешь представить его как специального помощника, который умеет решать задачи, например, играть в игры, отвечать на вопросы или даже помогать находить нужную информацию. 
+Например, когда ты задаешь вопросы, а он отвечает — это как если бы у тебя был друг, который знает много интересного. Но чтобы этот искусственный интеллект стал умным, ему нужно много учиться. Он изучает разные вещи, как ты в школе, и с каждым разом становится всё лучше. 
+Так что искусственный интеллект — это как волшебный помощник, который может помогать нам в разных делах!
+Сравнить с AITOPIA
+
+
+
+
+
+AITOPIA
+
+
+
+
+
+
+DOCTYPE
+
+Групповой чат
+Доступ в Интернет
+
+10
+Обновить
+
+
+
+На базе AITOPIA 
